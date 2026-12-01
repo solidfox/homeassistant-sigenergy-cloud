@@ -932,9 +932,18 @@ class SigenStatusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ev_power = _float_or_none(data.get("ev_power"))
             dc_last_values = (last.get("dc_chargers") or {}).values()
             v2x_statuses = {"manual", "pending", "bidirectional"}
+            # The per-charger endpoints only prove charging, not its absence (a
+            # faulted SECC, e.g. 9, says neither), so a single charger's on/off
+            # stays unknown after a restart until the station check runs. Seed
+            # it once so the switch reads the real state while the charger is idle.
+            charging_state_unknown = len(dc_sns) == 1 and (
+                (last.get("dc_chargers") or {}).get(dc_sns[0], {}).get("is_charging")
+                is None
+            )
             station_activity_hint = (
                 fast_polling
                 or force_dc_endpoints
+                or charging_state_unknown
                 or (ev_power is not None and abs(ev_power) > 0.05)
                 or any(
                     bool(dc.get("is_charging")) or dc.get("v2x_status") in v2x_statuses
