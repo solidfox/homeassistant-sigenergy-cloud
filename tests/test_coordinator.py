@@ -211,6 +211,42 @@ class _FakeSettingsClient:
         return types.SimpleNamespace()
 
 
+class _FakeStatusClient:
+    """Minimal async client for one idle EVDC whose SECC reports a fault."""
+
+    dc_sn = "DC0077"
+    dc_sns = ("DC0077",)
+
+    def __init__(self, *, station_is_charging: bool = False) -> None:
+        self._station_is_charging = station_is_charging
+        self.calls: list[str] = []
+
+    async def energy_flow(self):
+        return {"evPower": 0.0, "onGrid": True}
+
+    async def station_is_charging(self):
+        self.calls.append("station_is_charging")
+        return self._station_is_charging
+
+    async def dc_plug_status(self, *, dc_sn: str):
+        return True
+
+    async def dc_charge_realtime(self, *, dc_sn: str):
+        return {"seccRunState": 9, "pileOutputPower": 0, "vehicleSoc": 8}
+
+    async def dc_status(self, *, dc_sn: str):
+        return {"statusDesc": "Fault"}
+
+    async def v2x_discharge_settings(self, *, dc_sn: str):
+        return {}
+
+    async def v2x_discharge_info(self, *, dc_sn: str):
+        return {}
+
+    async def dc_discharge_realtime(self, *, dc_sn: str):
+        return {}
+
+
 class SettingsCoordinatorTest(unittest.TestCase):
     """Tests for settings coordinator normalized station metadata."""
 
@@ -245,6 +281,36 @@ class SettingsCoordinatorTest(unittest.TestCase):
         )
         self.assertEqual(data["solar_power_limit"]["powerLimit"], "4294967.295")
         self.assertEqual(data["backup_reserve"]["backupReserve"], 3)
+
+
+class StatusCoordinatorRestartTest(unittest.TestCase):
+    """The charger switch must not read unknown after a Home Assistant restart."""
+
+    def _status(self, client: _FakeStatusClient):
+        return coordinator.SigenStatusCoordinator(
+            None, client, enabled_modules={const.MODULE_EVDC}
+        )
+
+    def test_first_idle_poll_seeds_is_charging_from_station_check(self) -> None:
+        client = _FakeStatusClient(station_is_charging=False)
+        status = self._status(client)
+
+        data = asyncio.run(status._async_update_data())
+
+        self.assertIn("station_is_charging", client.calls)
+        self.assertIs(data["dc_chargers"]["DC0077"]["is_charging"], False)
+        self.assertIs(data["is_charging"], False)
+
+    def test_known_idle_state_skips_station_check(self) -> None:
+        client = _FakeStatusClient(station_is_charging=False)
+        status = self._status(client)
+        status.data = asyncio.run(status._async_update_data())
+        client.calls.clear()
+
+        data = asyncio.run(status._async_update_data())
+
+        self.assertNotIn("station_is_charging", client.calls)
+        self.assertIs(data["is_charging"], False)
 
 
 class StatusDcDataFromLastTest(unittest.TestCase):
