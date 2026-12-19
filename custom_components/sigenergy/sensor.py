@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
@@ -1007,10 +1006,6 @@ class SigenForecastCurveSensor(SigenSettingsEntity, SensorEntity):
             "points": len(points),
             "timestamps": timestamps,
             self.entity_description.values_key: values,
-            "timestamps_json": json.dumps(timestamps, separators=(",", ":")),
-            f"{self.entity_description.values_key}_json": json.dumps(
-                values, separators=(",", ":")
-            ),
         }
         if self.entity_description.native_unit_of_measurement == UnitOfPower.KILO_WATT:
             attrs["energy_remaining_today_kwh"] = _prediction_energy_kwh(
